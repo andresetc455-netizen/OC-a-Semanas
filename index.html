@@ -93,6 +93,13 @@ Object.assign(CAT, {"BJ1PTKET10F":{"c":"PME-MOLD-765","g":"PME-MOLD-765","d":"BA
 // Sirve para identificar por descripcion + largo cuando el codigo del cliente no esta en el catalogo.
 const MAE = [["030",1,"","F","887",0,633.41],["031",1,"","F","887",0,735.01],["032",1,"","F","887",0,785.81],["033",1,"","F","887",0,836.61],["034",1,"","F","887",0,938.21],["035",0,"R","V","947",0,2074.86],["036",0,"L","V","947",0,2074.86],["203",0,"L","V","887",1,2074.86],["204",0,"R","V","887",1,2074.86],["205",1,"","V","887",1,836.61],["206",1,"","V","887",1,938.21],["207",1,"","V","887",1,785.81],["229",1,"","V","887",1,633.41],["230",1,"","V","887",1,735.01],["251",1,"","V","947",0,633.41],["252",1,"","V","947",0,735.01],["253",1,"","V","947",0,785.81],["254",1,"","V","947",0,836.61],["255",1,"","V","947",0,938.21],["473",0,"L","P","887",1,2074.86],["476",0,"R","P","887",1,2074.86],["477",0,"R","P","947",0,2074.86],["478",0,"L","P","947",0,2074.86],["479",1,"","P","887",0,633.41],["480",1,"","P","947",0,938.21],["481",1,"","P","947",0,836.61],["482",1,"","P","947",0,633.41],["483",1,"","P","947",0,938.21],["484",1,"","P","947",0,785.81],["485",1,"","P","947",0,785.81],["489",1,"","P","887",0,735.01],["490",1,"","P","947",0,836.61],["493",1,"","P","947",0,735.01],["494",1,"","P","887",1,785.81],["495",1,"","P","887",1,633.41],["496",1,"","P","887",1,836.61],["497",1,"","P","887",1,938.21],["498",1,"","P","887",1,735.01],["601",1,"","V","947",0,938.21],["603",0,"L","V","887",1,2074.86],["605",1,"","V","947",0,836.61],["607",1,"","V","947",0,633.41],["609",1,"","V","887",1,836.61],["610",1,"","V","887",1,633.41],["614",0,"R","V","947",0,2074.86],["619",1,"","V","947",0,785.81],["621",1,"","V","887",1,938.21],["623",0,"L","V","947",0,2074.86],["629",1,"","V","887",1,735.01],["630",0,"R","V","887",1,2074.86],["634",1,"","V","947",0,735.01],["635",1,"","V","887",1,785.81],["688",1,"","P","887",0,622.3],["689",1,"","P","887",0,723.9],["690",1,"","P","887",0,774.7],["691",1,"","P","887",0,825.5],["692",1,"","P","887",0,927.1],["693",1,"","P","887",0,774.7],["694",0,"","P","887",0,2055.81],["695",0,"","P","887",0,2462.21],["696",0,"","P","887",0,2055.81],["719",1,"","P","887",0,469.9],["779",1,"","P","887",0,876.3],["918",1,"","P","887",0,887.41]];
 const ESP = 17.46;
+// Todo en mm: convierte 1-3/8", 36" o 11/16"; lo que ya es numero queda igual
+function mm(v) {
+  const m = String(v).trim().match(/^(?:(\d+)(?:[- ]+(\d+)\/(\d+))?|(\d+)\/(\d+))\s*"$/);
+  if (!m) return v;
+  const pul = m[4] ? m[4] / m[5] : +m[1] + (m[2] ? m[2] / m[3] : 0);
+  return Math.round(pul * 2540 + 1e-6) / 100;
+}
 const MAXPDF = 4;
 
 // Casings (molduras PME-MOLD): modelo -> codigos de patas LH/RH y de cabezales por largo (mm, medida exterior)
@@ -359,7 +366,7 @@ function dibujarTabla(oc) {
     if (i === 0) h += '<td class="merged" rowspan="' + n + '">' + esc(oc.cfg.prio) + '</td><td class="merged" rowspan="' + n + '">' + esc(clienteTxt(oc)) + '</td><td class="merged" rowspan="' + n + '">' + esc(fechaCorta(oc.cfg.fsalida)) + '</td>';
     h += '<td class="cod"><input value="' + esc(cod(it)) + '" data-i="' + i + '" data-k="cod"></td>' +
       '<td><input value="' + esc(it.d) + '" data-i="' + i + '" data-k="d" style="min-width:230px"></td>' +
-      '<td>' + esc(it.e || ESP) + '</td><td>' + it.a + '</td><td>' + esc(it.ls || it.L) + '</td>' +
+      '<td>' + esc(mm(it.e || ESP)) + '</td><td>' + esc(mm(it.a)) + '</td><td>' + esc(mm(it.ls || it.L)) + '</td>' +
       '<td><input type="number" value="' + fd + '" data-i="' + i + '" data-k="fard" style="width:55px"></td><td></td><td>' + esc(it.t) + '</td>' +
       '<td></td><td></td>' +
       '<td><input type="number" value="' + (it.ppf === 0 ? '' : it.ppf || 396) + '" data-i="' + i + '" data-k="ppf" style="width:60px"></td>';
@@ -497,7 +504,7 @@ async function excel() {
       oc.items.forEach((it, i) => {
         const r = r0 + i; m3 += it.pcs * it.v; totF += fard(it);
         ws.getRow(r).height = 18;
-        const vals = [null, null, null, cod(it), it.d, it.e || ESP, it.a, it.ls || it.L, fard(it), null, it.t, null, null, null, null];
+        const vals = [null, null, null, cod(it), it.d, mm(it.e || ESP), mm(it.a), mm(it.ls || it.L), fard(it), null, it.t, null, null, null, null];
         vals.forEach((v, j) => {
           const c = ws.getCell(r, j + 1); if (v !== null) c.value = v;
           c.fill = verde; c.border = bd; c.alignment = ctr;
@@ -569,7 +576,7 @@ function armarPegado(completo) {
     const fe = oc.cfg.fsalida ? oc.cfg.fsalida.split('-').reverse().join('/') : '';
     const cab = [e.p, clienteTxt(oc), fe];
     oc.items.forEach((it, i) => {
-      const v = [cod(it), it.d, num(it.e || ESP), num(it.a), num(it.ls || it.L), fard(it), '', it.t];
+      const v = [cod(it), it.d, num(mm(it.e || ESP)), num(mm(it.a)), num(mm(it.ls || it.L)), fard(it), '', it.t];
       fardos += fard(it);
       const n = oc.items.length;
       const izq = i === 0 ? td(cab[0], {span: n, b: true, sz: 13}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
