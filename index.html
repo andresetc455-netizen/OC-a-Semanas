@@ -526,18 +526,29 @@ async function excel() {
   a2.click();
 }
 
+// HTML con el mismo formato que Excel pone en el portapapeles (clases + mso-*),
+// para que al pegar en SEMANAS quede con alineacion, fuente, bordes y fecha.
 function armarPegado() {
-  const txt = [], htm = [];
+  const txt = [], filas = [], clases = new Map();
   const g = agrupadas();
   const num = v => String(v).replace(/^(\d+)\.(\d+)$/, '$1,$2');
-  // Excel respeta mejor los atributos HTML (bgcolor, align, valign) que el CSS
+  const clase = (al, sz, b, fmt) => {
+    const k = [al, sz, b, fmt].join('|');
+    if (!clases.has(k)) clases.set(k, {n: 'xl' + (65 + clases.size), al, sz, b, fmt});
+    return clases.get(k).n;
+  };
   const td = (v, o) => {
     o = o || {};
     const al = o.al || 'center';
-    const st = 'border:.5pt solid #000;background:#D3EEF2;color:#000;font-family:Aptos,Calibri;font-size:' + (o.sz || 11) + 'pt;height:18.75pt;white-space:nowrap;text-align:' + al + ';vertical-align:middle' + (o.b ? ';font-weight:bold' : '') + (o.fecha ? ";mso-number-format:'d\\-mmm'" : '');
-    const t = esc(v);
-    const f = '<font face="Aptos" color="#000000">' + (o.b ? '<b>' + t + '</b>' : t) + '</font>';
-    return '<td height="25"' + (o.span ? ' rowspan="' + o.span + '"' : '') + ' bgcolor="#D3EEF2" align="' + al + '" valign="middle" style="' + st + '">' + f + '</td>';
+    const m = String(v).match(/^\d+(,\d+)?$/);
+    let extra = '', texto = esc(v), fmt = 'General';
+    if (o.fecha && v) {
+      const [d, mm, y] = v.split('/').map(Number);
+      extra = ' x:num="' + Math.round((Date.UTC(y, mm - 1, d) - Date.UTC(1899, 11, 30)) / 864e5) + '"';
+      texto = d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][mm - 1];
+      fmt = 'd\\-mmm';
+    } else if (m) extra = ' x:num="' + String(v).replace(',', '.') + '"';
+    return '<td height=25' + (o.span > 1 ? ' rowspan=' + o.span : '') + ' class=' + clase(al, o.sz || 11, !!o.b, fmt) + ' align=' + al + ' valign=middle' + extra + '>' + texto + '</td>';
   };
   Object.keys(g).forEach(sem => g[sem].forEach(e => {
     const oc = e.oc;
@@ -549,21 +560,35 @@ function armarPegado() {
       txt.push((i === 0 ? cab : ['', '', '']).concat(v).join('\t'));
       const n = oc.items.length;
       const izq = i === 0 ? td(cab[0], {span: n, b: true, sz: 13}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
-      htm.push('<tr>' + izq + v.map((x, j) => td(x, {al: j < 2 || j === 7 ? 'left' : 'center'})).join('') + '</tr>');
+      filas.push("<tr height=25 style='height:18.75pt'>" + izq + v.map((x, j) => td(x, {al: j < 2 || j === 7 ? 'left' : 'center'})).join('') + '</tr>');
     });
   }));
-  return {txt: txt.join('\n'), htm: '<table style="border-collapse:collapse">' + htm.join('') + '</table>'};
+  const css = [...clases.values()].map(c => '.' + c.n + '\n{mso-style-parent:style0;color:black;font-size:' + c.sz + '.0pt;font-weight:' + (c.b ? 700 : 400) +
+    ';font-family:Aptos, sans-serif;mso-font-charset:0;mso-number-format:"' + c.fmt.replace('General', 'General') + '";text-align:' + c.al +
+    ';vertical-align:middle;border:.5pt solid windowtext;background:#D3EEF2;mso-pattern:black none;white-space:nowrap;}').join('\n');
+  const htm = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">\n' +
+    '<head>\n<meta http-equiv=Content-Type content="text/html; charset=utf-8">\n<meta name=ProgId content=Excel.Sheet>\n<meta name=Generator content="Microsoft Excel 15">\n' +
+    '<style>\n<!--table\n{mso-displayed-decimal-separator:"\\,";mso-displayed-thousand-separator:"\\.";}\ntr\n{mso-height-source:auto;}\ntd\n{padding-top:1px;padding-right:1px;padding-left:1px;vertical-align:bottom;}\n' +
+    css + '\n-->\n</style>\n</head>\n<body>\n<table border=0 cellpadding=0 cellspacing=0 style="border-collapse:collapse">\n<!--StartFragment-->\n' +
+    filas.join('\n') + '\n<!--EndFragment-->\n</table>\n</body>\n</html>';
+  return {txt: txt.join('\n'), htm};
 }
 
-async function copiar() {
+// El evento copy entrega el HTML sin que el navegador lo filtre (clipboard.write quita los estilos)
+function copiar() {
   if (!OCS.length) return;
   const d = armarPegado();
-  try {
-    try {
-      await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([d.htm], {type: 'text/html'}), 'text/plain': new Blob([d.txt], {type: 'text/plain'})})]);
-    } catch (e) { await navigator.clipboard.writeText(d.txt); }
-    say('Copiado. En REMA, hoja SEMANAS: clic en la columna A de la primera fila libre de la semana y Ctrl+V.');
-  } catch (e) { say('No se pudo copiar: permiti el portapapeles.', true); }
+  let puesto = false;
+  const alCopiar = ev => {
+    ev.clipboardData.setData('text/html', d.htm);
+    ev.clipboardData.setData('text/plain', d.txt);
+    ev.preventDefault(); puesto = true;
+  };
+  document.addEventListener('copy', alCopiar);
+  document.execCommand('copy');
+  document.removeEventListener('copy', alCopiar);
+  if (puesto) say('Copiado. En REMA, hoja SEMANAS: clic en la columna A de la primera fila libre de la semana y Ctrl+V.');
+  else say('No se pudo copiar: permiti el portapapeles.', true);
 }
 
 // ---------- Lista de productos para el buscador ----------
