@@ -530,7 +530,14 @@ function armarPegado() {
   const txt = [], htm = [];
   const g = agrupadas();
   const num = v => String(v).replace(/^(\d+)\.(\d+)$/, '$1,$2');
-  const td = (v, extra) => '<td' + (extra || '') + ' style="border:.5pt solid #000;text-align:center;vertical-align:middle;background:' + (extra ? '#fff;font-weight:bold' : '#E2EFDA') + '">' + esc(v) + '</td>';
+  // Excel respeta mejor los atributos HTML (bgcolor, align, valign) que el CSS
+  const td = (v, o) => {
+    o = o || {};
+    const al = o.al || 'center';
+    const st = 'border:.5pt solid #000;background:#DAEEF3;color:#000;font-family:Calibri;font-size:10pt;white-space:nowrap;text-align:' + al + ';vertical-align:middle' + (o.b ? ';font-weight:bold' : '') + (o.fecha ? ";mso-number-format:'d\\-mmm'" : '');
+    const t = esc(v);
+    return '<td' + (o.span ? ' rowspan="' + o.span + '"' : '') + ' bgcolor="#DAEEF3" align="' + al + '" valign="middle" style="' + st + '">' + (o.b ? '<b>' + t + '</b>' : t) + '</td>';
+  };
   Object.keys(g).forEach(sem => g[sem].forEach(e => {
     const oc = e.oc;
     // Solo columnas A a K: en SEMANAS la L (Fardos en proceso) es una formula y un pegado la borraria
@@ -539,7 +546,9 @@ function armarPegado() {
     oc.items.forEach((it, i) => {
       const v = [cod(it), it.d, num(it.e || ESP), num(it.a), num(it.ls || it.L), fard(it), '', it.t];
       txt.push((i === 0 ? cab : ['', '', '']).concat(v).join('\t'));
-      htm.push('<tr>' + (i === 0 ? cab.map(x => td(x, ' rowspan="' + oc.items.length + '"')).join('') : '') + v.map(x => td(x)).join('') + '</tr>');
+      const n = oc.items.length;
+      const izq = i === 0 ? td(cab[0], {span: n, b: true}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
+      htm.push('<tr>' + izq + v.map((x, j) => td(x, {al: j < 2 ? 'left' : 'center'})).join('') + '</tr>');
     });
   }));
   return {txt: txt.join('\n'), htm: '<table style="border-collapse:collapse">' + htm.join('') + '</table>'};
