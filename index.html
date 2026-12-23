@@ -534,9 +534,10 @@ function armarPegado() {
   const td = (v, o) => {
     o = o || {};
     const al = o.al || 'center';
-    const st = 'border:.5pt solid #000;background:#DAEEF3;color:#000;font-family:Calibri;font-size:10pt;white-space:nowrap;text-align:' + al + ';vertical-align:middle' + (o.b ? ';font-weight:bold' : '') + (o.fecha ? ";mso-number-format:'d\\-mmm'" : '');
+    const st = 'border:.5pt solid #000;background:#D3EEF2;color:#000;font-family:Aptos,Calibri;font-size:' + (o.sz || 11) + 'pt;height:18.75pt;white-space:nowrap;text-align:' + al + ';vertical-align:middle' + (o.b ? ';font-weight:bold' : '') + (o.fecha ? ";mso-number-format:'d\\-mmm'" : '');
     const t = esc(v);
-    return '<td' + (o.span ? ' rowspan="' + o.span + '"' : '') + ' bgcolor="#DAEEF3" align="' + al + '" valign="middle" style="' + st + '">' + (o.b ? '<b>' + t + '</b>' : t) + '</td>';
+    const f = '<font face="Aptos" color="#000000">' + (o.b ? '<b>' + t + '</b>' : t) + '</font>';
+    return '<td height="25"' + (o.span ? ' rowspan="' + o.span + '"' : '') + ' bgcolor="#D3EEF2" align="' + al + '" valign="middle" style="' + st + '">' + f + '</td>';
   };
   Object.keys(g).forEach(sem => g[sem].forEach(e => {
     const oc = e.oc;
@@ -547,8 +548,8 @@ function armarPegado() {
       const v = [cod(it), it.d, num(it.e || ESP), num(it.a), num(it.ls || it.L), fard(it), '', it.t];
       txt.push((i === 0 ? cab : ['', '', '']).concat(v).join('\t'));
       const n = oc.items.length;
-      const izq = i === 0 ? td(cab[0], {span: n, b: true}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
-      htm.push('<tr>' + izq + v.map((x, j) => td(x, {al: j < 2 ? 'left' : 'center'})).join('') + '</tr>');
+      const izq = i === 0 ? td(cab[0], {span: n, b: true, sz: 13}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
+      htm.push('<tr>' + izq + v.map((x, j) => td(x, {al: j < 2 || j === 7 ? 'left' : 'center'})).join('') + '</tr>');
     });
   }));
   return {txt: txt.join('\n'), htm: '<table style="border-collapse:collapse">' + htm.join('') + '</table>'};
