@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
 <title>OC a formato SEMANAS</title>
-<meta name="claude:search" content="Convierte ordenes de compra en PDF al formato de una planilla semanal de produccion. Se suben los PDF, se revisa la tabla con codigos, medidas, fardos y m3, y se copia o descarga como Excel.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --az:#1F5C99; --vd:#E2EFDA; --am:#FFF2CC; --gr:#555; }
@@ -53,7 +52,7 @@
     <div class="row">
       <label>C&oacute;digos<select id="modo"><option value="mae">Del Maestro ERP</option><option value="gen">Gen&eacute;ricos de planificaci&oacute;n</option></select></label>
       <button id="bx">Descargar Excel (todas las OC)</button>
-      <button id="bc" class="sec">Copiar para SEMANAS / Planificaci&oacute;n</button>
+      <button id="bc" class="sec">Copiar y pegar en SEMANAS</button>
     </div>
     <div class="nota">Las OC con el mismo n&uacute;mero de semana quedan juntas en una misma hoja del Excel, una debajo de otra (la prioridad ordena); si la prioridad est&aacute; vac&iacute;a se asigna sola por orden de carga.</div>
   </div>
@@ -62,7 +61,6 @@
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
@@ -146,7 +144,8 @@ function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').repla
 let workerSrcOk = false;
 async function prepararPdfJs() {
   if (workerSrcOk) return;
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const src = await fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js').then(r => r.text());
+  pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([src], {type: 'text/javascript'}));
   workerSrcOk = true;
 }
 
@@ -168,7 +167,7 @@ async function leerPDF(buf, etiqueta) {
       const vp = pg.getViewport({scale: sc});
       const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
       await pg.render({canvasContext: cv.getContext('2d'), viewport: vp}).promise;
-      if (!worker) { try { worker = await Tesseract.createWorker('eng'); } catch (e) { throw new Error('PDF escaneado (imagen): en el link web no se puede leer. Usa el archivo OC_a_Semanas.html de la PC.'); } }
+      if (!worker) worker = await Tesseract.createWorker('eng');
       const rr = await worker.recognize(cv);
       const H = vp.height / sc;
       its = (rr.data.words || []).filter(w => w.text.trim()).map(w => ({s: w.text.trim(), x: w.bbox.x0 / sc, y: H - w.bbox.y1 / sc}));
@@ -521,27 +520,40 @@ async function excel() {
     nombres.push(sem);
   });
   const buf = await wb.xlsx.writeBuffer();
-  const nombre = 'OC_formato_semanas_' + nombres.map(s => 'S' + s).join('_') + '.xlsx';
-  const blob = new Blob([buf], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-  const downloads = window.claude ? await window.claude.use('downloads') : null;
-  if (!downloads) {
-    const u = URL.createObjectURL(blob), x = document.createElement('a');
-    x.href = u; x.download = nombre; document.body.appendChild(x); x.click(); x.remove();
-    setTimeout(() => URL.revokeObjectURL(u), 1000); return;
-  }
-  try { await downloads.save({filename: nombre, data: blob}); } catch (e) { say('No se descargo: ' + e.message, true); }
+  const a2 = document.createElement('a');
+  a2.href = URL.createObjectURL(new Blob([buf], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  a2.download = 'OC_formato_semanas_' + nombres.map(s => 'S' + s).join('_') + '.xlsx';
+  a2.click();
 }
 
-function copiar() {
-  const l = [];
+function armarPegado() {
+  const txt = [], htm = [];
   const g = agrupadas();
+  const num = v => String(v).replace(/^(\d+)\.(\d+)$/, '$1,$2');
+  const td = (v, extra) => '<td' + (extra || '') + ' style="border:.5pt solid #000;text-align:center;vertical-align:middle;background:' + (extra ? '#fff;font-weight:bold' : '#E2EFDA') + '">' + esc(v) + '</td>';
   Object.keys(g).forEach(sem => g[sem].forEach(e => {
     const oc = e.oc;
     // Solo columnas A a K: en SEMANAS la L (Fardos en proceso) es una formula y un pegado la borraria
     const fe = oc.cfg.fsalida ? oc.cfg.fsalida.split('-').reverse().join('/') : '';
-    oc.items.forEach((it, i) => l.push([i === 0 ? e.p : '', i === 0 ? clienteTxt(oc) : '', i === 0 ? fe : '', cod(it), it.d, it.e || ESP, it.a, it.ls || it.L, fard(it), '', it.t].join('\t')));
+    const cab = [e.p, clienteTxt(oc), fe];
+    oc.items.forEach((it, i) => {
+      const v = [cod(it), it.d, num(it.e || ESP), num(it.a), num(it.ls || it.L), fard(it), '', it.t];
+      txt.push((i === 0 ? cab : ['', '', '']).concat(v).join('\t'));
+      htm.push('<tr>' + (i === 0 ? cab.map(x => td(x, ' rowspan="' + oc.items.length + '"')).join('') : '') + v.map(x => td(x)).join('') + '</tr>');
+    });
   }));
-  navigator.clipboard.writeText(l.join('\n')).catch(() => { say('No se pudo copiar: permiti el portapapeles.', true); throw 0; }).then(() => say('Tabla copiada (columnas A a K): pegala en la columna A, en la primera fila libre de la semana (hoja SEMANAS o archivo Semana NN de Planificacion).'));
+  return {txt: txt.join('\n'), htm: '<table style="border-collapse:collapse">' + htm.join('') + '</table>'};
+}
+
+async function copiar() {
+  if (!OCS.length) return;
+  const d = armarPegado();
+  try {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([d.htm], {type: 'text/html'}), 'text/plain': new Blob([d.txt], {type: 'text/plain'})})]);
+    } catch (e) { await navigator.clipboard.writeText(d.txt); }
+    say('Copiado. En REMA, hoja SEMANAS: clic en la columna A de la primera fila libre de la semana y Ctrl+V.');
+  } catch (e) { say('No se pudo copiar: permiti el portapapeles.', true); }
 }
 
 // ---------- Lista de productos para el buscador ----------
