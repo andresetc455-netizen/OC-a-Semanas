@@ -52,7 +52,7 @@
     <div class="row">
       <label>C&oacute;digos<select id="modo"><option value="mae">Del Maestro ERP</option><option value="gen">Gen&eacute;ricos de planificaci&oacute;n</option></select></label>
       <button id="bx">Descargar Excel (todas las OC)</button>
-      <button id="bc" class="sec">Copiar filas en una semana (A a K)</button>
+      <button id="bc" class="sec">Copiar solo pedidos (A a O)</button>
       <button id="bt" class="sec">Copiar semana completa (v3)</button>
     </div>
     <div class="nota">Las OC con el mismo n&uacute;mero de semana quedan juntas en una misma hoja del Excel, una debajo de otra (la prioridad ordena); si la prioridad est&aacute; vac&iacute;a se asigna sola por orden de carga.</div>
@@ -565,7 +565,7 @@ function armarPegado(completo) {
     g[sem].forEach(e => {
     const oc = e.oc;
     m3 += m3oc(oc);
-    // Filas solas: columnas A a K: en SEMANAS la L (Fardos en proceso) es una formula y un pegado la borraria
+    // Filas de pedidos: columnas A a O: en SEMANAS la L (Fardos en proceso) es una formula y un pegado la borraria
     const fe = oc.cfg.fsalida ? oc.cfg.fsalida.split('-').reverse().join('/') : '';
     const cab = [e.p, clienteTxt(oc), fe];
     oc.items.forEach((it, i) => {
@@ -573,12 +573,9 @@ function armarPegado(completo) {
       fardos += fard(it);
       const n = oc.items.length;
       const izq = i === 0 ? td(cab[0], {span: n, b: true, sz: 13}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
-      let der = '', derTxt = [];
-      if (completo) {
-        const vol = m3oc(oc).toFixed(2).replace('.', ',');
-        der = td('') + td('') + (i === 0 ? td('0%', {span: n, b: true, sz: 13}) + td(vol, {span: n, b: true, sz: 13}) : '');
-        derTxt = ['', '', i === 0 ? '0%' : '', i === 0 ? vol : ''];
-      }
+      const vol = m3oc(oc).toFixed(2).replace('.', ',');
+      const der = td('') + td('') + (i === 0 ? td('0%', {span: n, b: true, sz: 13}) + td(vol, {span: n, b: true, sz: 13}) : '');
+      const derTxt = ['', '', i === 0 ? '0%' : '', i === 0 ? vol : ''];
       txt.push((i === 0 ? cab : ['', '', '']).concat(v, derTxt).join('\t'));
       fila(izq + v.map((x, j) => td(x, {al: j < 2 || j === 7 ? 'left' : 'center'})).join('') + der);
     });
