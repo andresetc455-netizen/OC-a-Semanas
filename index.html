@@ -52,7 +52,8 @@
     <div class="row">
       <label>C&oacute;digos<select id="modo"><option value="mae">Del Maestro ERP</option><option value="gen">Gen&eacute;ricos de planificaci&oacute;n</option></select></label>
       <button id="bx">Descargar Excel (todas las OC)</button>
-      <button id="bc" class="sec">Copiar y pegar en SEMANAS (v2)</button>
+      <button id="bc" class="sec">Copiar filas en una semana (A a K)</button>
+      <button id="bt" class="sec">Copiar semana completa (v3)</button>
     </div>
     <div class="nota">Las OC con el mismo n&uacute;mero de semana quedan juntas en una misma hoja del Excel, una debajo de otra (la prioridad ordena); si la prioridad est&aacute; vac&iacute;a se asigna sola por orden de carga.</div>
   </div>
@@ -528,13 +529,13 @@ async function excel() {
 
 // HTML con el mismo formato que Excel pone en el portapapeles (clases + mso-*),
 // para que al pegar en SEMANAS quede con alineacion, fuente, bordes y fecha.
-function armarPegado() {
+function armarPegado(completo) {
   const txt = [], filas = [], clases = new Map();
   const g = agrupadas();
   const num = v => String(v).replace(/^(\d+)\.(\d+)$/, '$1,$2');
-  const clase = (al, sz, b, fmt) => {
-    const k = [al, sz, b, fmt].join('|');
-    if (!clases.has(k)) clases.set(k, {n: 'xl' + (65 + clases.size), al, sz, b, fmt});
+  const clase = (al, sz, b, fmt, bg, fg) => {
+    const k = [al, sz, b, fmt, bg, fg].join('|');
+    if (!clases.has(k)) clases.set(k, {n: 'xl' + (65 + clases.size), al, sz, b, fmt, bg, fg});
     return clases.get(k).n;
   };
   const td = (v, o) => {
@@ -548,24 +549,50 @@ function armarPegado() {
       texto = d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][mm - 1];
       fmt = 'd\\-mmm';
     } else if (m) extra = ' x:num="' + String(v).replace(',', '.') + '"';
-    return '<td height=25' + (o.span > 1 ? ' rowspan=' + o.span : '') + ' class=' + clase(al, o.sz || 11, !!o.b, fmt) + ' align=' + al + ' valign=middle' + extra + '>' + texto + '</td>';
+    return '<td height=25' + (o.span > 1 ? ' rowspan=' + o.span : '') + (o.cols ? ' colspan=' + o.cols : '') + ' class=' + clase(al, o.sz || 11, !!o.b, fmt, o.bg || '#D3EEF2', o.fg || 'black') + ' align=' + al + ' valign=middle' + extra + '>' + texto + '</td>';
   };
-  Object.keys(g).forEach(sem => g[sem].forEach(e => {
+  const fila = c => filas.push("<tr height=25 style='height:18.75pt'>" + c + '</tr>');
+  const cabecera = (vals, sz) => {
+    fila(vals.map((x, j) => td(x, {bg: '#0369A1', fg: 'white', b: true, sz: j === 1 ? sz : 11})).join(''));
+    txt.push(vals.join('\t'));
+  };
+  Object.keys(g).forEach(sem => {
+    let fardos = 0, m3 = 0;
+    if (completo) {
+      cabecera(['', 'SEMANA ' + sem, 'Fecha', 'Codigo Prod.', 'PRODUCTO', 'Espesor', 'Ancho', 'Largo', 'Fardos', 'Fardos', 'Tipo de', 'Fardos en', '', '% AVANCE', 'm3 carga'], 15);
+      cabecera(['Prioridad', 'CLIENTE / N° NOTA DE VENTA / N° PEDIDO CLIENTE', 'Salida', '', '', '', '', '', 'Pedidos', 'Terminados', 'Producto', 'proceso', 'Comentarios', '', ''], 11);
+    }
+    g[sem].forEach(e => {
     const oc = e.oc;
-    // Solo columnas A a K: en SEMANAS la L (Fardos en proceso) es una formula y un pegado la borraria
+    m3 += m3oc(oc);
+    // Filas solas: columnas A a K: en SEMANAS la L (Fardos en proceso) es una formula y un pegado la borraria
     const fe = oc.cfg.fsalida ? oc.cfg.fsalida.split('-').reverse().join('/') : '';
     const cab = [e.p, clienteTxt(oc), fe];
     oc.items.forEach((it, i) => {
       const v = [cod(it), it.d, num(it.e || ESP), num(it.a), num(it.ls || it.L), fard(it), '', it.t];
-      txt.push((i === 0 ? cab : ['', '', '']).concat(v).join('\t'));
+      fardos += fard(it);
       const n = oc.items.length;
       const izq = i === 0 ? td(cab[0], {span: n, b: true, sz: 13}) + td(cab[1], {span: n, b: true}) + td(cab[2], {span: n, fecha: true}) : '';
-      filas.push("<tr height=25 style='height:18.75pt'>" + izq + v.map((x, j) => td(x, {al: j < 2 || j === 7 ? 'left' : 'center'})).join('') + '</tr>');
+      let der = '', derTxt = [];
+      if (completo) {
+        const vol = m3oc(oc).toFixed(2).replace('.', ',');
+        der = td('') + td('') + (i === 0 ? td('0%', {span: n, b: true, sz: 13}) + td(vol, {span: n, b: true, sz: 13}) : '');
+        derTxt = ['', '', i === 0 ? '0%' : '', i === 0 ? vol : ''];
+      }
+      txt.push((i === 0 ? cab : ['', '', '']).concat(v, derTxt).join('\t'));
+      fila(izq + v.map((x, j) => td(x, {al: j < 2 || j === 7 ? 'left' : 'center'})).join('') + der);
     });
-  }));
-  const css = [...clases.values()].map(c => '.' + c.n + '\n{mso-style-parent:style0;color:black;font-size:' + c.sz + '.0pt;font-weight:' + (c.b ? 700 : 400) +
+    });
+    if (completo) {
+      const t = {bg: '#E0F2FE', b: true, al: 'right'};
+      const vol = m3.toFixed(2).replace('.', ',');
+      fila(td('', {cols: 8, bg: 'white'}) + td(fardos, {bg: 'white', b: true}) + td('', {cols: 3, bg: 'white'}) + td('TOTAL SEMANA', t) + td('0%', t) + td(vol, t));
+      txt.push(['', '', '', '', '', '', '', '', fardos, '', '', '', 'TOTAL SEMANA', '0%', vol].join('\t'));
+    }
+  });
+  const css = [...clases.values()].map(c => '.' + c.n + '\n{mso-style-parent:style0;color:' + c.fg + ';font-size:' + c.sz + '.0pt;font-weight:' + (c.b ? 700 : 400) +
     ';font-family:Aptos, sans-serif;mso-font-charset:0;mso-number-format:"' + c.fmt.replace('General', 'General') + '";text-align:' + c.al +
-    ';vertical-align:middle;border:.5pt solid windowtext;background:#D3EEF2;mso-pattern:black none;white-space:nowrap;}').join('\n');
+    ';vertical-align:middle;border:.5pt solid windowtext;background:' + c.bg + ';mso-pattern:black none;white-space:nowrap;}').join('\n');
   const htm = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">\n' +
     '<head>\n<meta http-equiv=Content-Type content="text/html; charset=utf-8">\n<meta name=ProgId content=Excel.Sheet>\n<meta name=Generator content="Microsoft Excel 15">\n' +
     '<style>\n<!--table\n{mso-displayed-decimal-separator:"\\,";mso-displayed-thousand-separator:"\\.";}\ntr\n{mso-height-source:auto;}\ntd\n{padding-top:1px;padding-right:1px;padding-left:1px;vertical-align:bottom;}\n' +
@@ -575,9 +602,9 @@ function armarPegado() {
 }
 
 // El evento copy entrega el HTML sin que el navegador lo filtre (clipboard.write quita los estilos)
-function copiar() {
+function copiar(completo) {
   if (!OCS.length) return;
-  const d = armarPegado();
+  const d = armarPegado(completo === true);
   let puesto = false;
   const alCopiar = ev => {
     ev.clipboardData.setData('text/html', d.htm);
@@ -606,7 +633,8 @@ drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('
 $('file').addEventListener('change', e => { procesar(e.target.files); e.target.value = ''; });
 ['modo'].forEach(id => $(id).addEventListener('input', () => OCS.forEach(dibujarTabla)));
 $('bx').addEventListener('click', excel);
-$('bc').addEventListener('click', copiar);
+$('bc').addEventListener('click', () => copiar(false));
+$('bt').addEventListener('click', () => copiar(true));
 </script>
 </body>
 </html>
