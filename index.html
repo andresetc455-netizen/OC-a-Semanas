@@ -157,6 +157,19 @@ async function prepararPdfJs() {
   workerSrcOk = true;
 }
 
+// Renglones con cantidad y medidas cuyo codigo no se leyo (falla de OCR): se agregan igual
+function rescatar(its, starts) {
+  its.filter(q => q.x >= 375 && q.x < 455 && /^\d{1,3}([,\.]?\d{3})*$/.test(q.s) && q.y < 705 && q.y > 60)
+    .forEach(q => {
+      if (starts.some(a => Math.abs(a.y - q.y) < 10)) return;
+      const linea = its.filter(i => Math.abs(i.y - q.y) < 10);
+      const desc = linea.filter(i => i.x >= 126 && i.x < 361).map(i => i.s).join(' ');
+      if (!/\d\s*["”]?\s*x\s*\d/i.test(desc)) return;  // descarta totales y notas
+      const izq = linea.filter(i => i.x < 125).sort((a, b) => a.x - b.x).map(i => i.s).join('');
+      starts.push({s: izq || 'SINCODIGO', x: 0, y: q.y});
+    });
+}
+
 async function leerPDF(buf, etiqueta) {
   await prepararPdfJs();
   const pdf = await pdfjsLib.getDocument({data: buf}).promise;
@@ -186,6 +199,7 @@ async function leerPDF(buf, etiqueta) {
     }
     textoTodo += its.map(i => i.s).join(' ') + ' ';
     const starts = its.filter(i => i.x < 125 && reCod.test(i.s) && (/\d/.test(i.s) || /^HD[A-Z]{6,}$/.test(i.s)) && !/^(MPO|PO)/.test(i.s) && i.y < 705 && i.y > 60);
+    rescatar(its, starts);
     starts.sort((a, b) => b.y - a.y);
     for (let k = 0; k < starts.length; k++) {
       const top = starts[k].y + 6;
