@@ -175,6 +175,8 @@ async function leerPDF(buf, etiqueta) {
   const pdf = await pdfjsLib.getDocument({data: buf}).promise;
   const todos = [];
   let textoTodo = '';
+  let subtotal = null;
+  const plata = t => parseFloat(String(t).replace(/[^\d.]/g, ''));
   const reCod = /^[A-Z]{2,4}[A-Z0-9]{5,}$/;
   for (let p = 1; p <= pdf.numPages; p++) {
     const pg = await pdf.getPage(p);
@@ -198,6 +200,11 @@ async function leerPDF(buf, etiqueta) {
       its = its.filter(i => i.s);
     }
     textoTodo += its.map(i => i.s).join(' ') + ' ';
+    const st = its.find(i => /^subtotal/i.test(i.s));
+    if (st) {
+      const val = its.filter(i => i.x >= 470 && Math.abs(i.y - st.y) < 6 && /\d\.\d\d/.test(i.s))[0];
+      if (val) subtotal = plata(val.s);
+    }
     const starts = its.filter(i => i.x < 125 && reCod.test(i.s) && (/\d/.test(i.s) || /^HD[A-Z]{6,}$/.test(i.s)) && !/^(MPO|PO)/.test(i.s) && i.y < 705 && i.y > 60);
     rescatar(its, starts);
     starts.sort((a, b) => b.y - a.y);
@@ -209,10 +216,11 @@ async function leerPDF(buf, etiqueta) {
       const q = band.filter(i => i.x >= 375 && i.x < 455 && /^[\d,\.OoIlS]+$/.test(i.s) && /\d/.test(i.s));
       let pcs = 0;
       if (q.length) pcs = parseInt(q[0].s.replace(/[Oo]/g, '0').replace(/[Il]/g, '1').replace(/S/g, '5').replace(/[,\.]/g, ''), 10) || 0;
-      todos.push({cli: starts[k].s.toUpperCase(), desc: desc, pcs: pcs});
+      const ext = band.filter(i => i.x >= 490 && /\d\.\d{4}$/.test(i.s)).sort((a, b) => b.y - a.y)[0];
+      todos.push({cli: starts[k].s.toUpperCase(), desc: desc, pcs: pcs, ext: ext ? plata(ext.s) : 0});
     }
   }
-  return {items: todos, texto: textoTodo};
+  return {items: todos, texto: textoTodo, subtotal: subtotal};
 }
 
 const CONF = ['1TIl|', '0OQD', '5S', '8B', '2Z', '6G'];
@@ -414,7 +422,7 @@ function crearOC(oc) {
     '<label>Cliente<input data-f="cliente" style="width:230px" value="' + esc(c.cliente) + '"></label>' +
     '<label>N&deg; Nota de Venta<input data-f="nv" style="width:110px" placeholder="completar" value="' + esc(c.nv) + '"></label>' +
     '<label>PO / Pedido cliente<input data-f="po" style="width:200px" value="' + esc(c.po) + '"></label>' +
-    '</div><div class="tbl" style="overflow-x:auto;margin-top:12px"></div>' +
+    '</div><div style="margin-top:10px;padding:8px 10px;font-weight:bold;border-radius:4px;background:' + (oc.control.ok ? '#E2EFDA' : '#FFD6D6;color:#b00020') + '">' + esc(oc.control.msg) + '</div><div class="tbl" style="overflow-x:auto;margin-top:12px"></div>' +
     '<div class="row" style="margin-top:10px"><input data-add list="prods" placeholder="Buscar producto por c&oacute;digo o nombre" style="width:420px"><button class="sec" data-badd>+ Agregar rengl&oacute;n</button></div>';
   oc.el = el;
   el.querySelectorAll('[data-f]').forEach(inp => inp.addEventListener('input', e => {
@@ -444,6 +452,17 @@ function ordenar(items) {
   return items.map((it, i) => ({it, i})).sort((a, b) => (b.it.L || 0) - (a.it.L || 0) || k(a.it) - k(b.it) || a.i - b.i).map(x => x.it);
 }
 
+// Control contra la OC: la suma de los importes leidos tiene que dar el Subtotal impreso
+function controlar(r) {
+  const suma = r.items.reduce((t, x) => t + x.ext, 0);
+  const pzs = r.items.reduce((t, x) => t + x.pcs, 0);
+  const d = v => 'US$ ' + v.toFixed(2);
+  const base = r.items.length + ' renglones, ' + pzs + ' piezas';
+  if (r.subtotal == null) return {ok: false, msg: 'SIN VERIFICAR: no encontre el Subtotal en la OC. ' + base + '; comparalos con el PDF.'};
+  if (Math.abs(suma - r.subtotal) > 0.05) return {ok: false, msg: 'NO CUADRA CON LA OC: ' + base + ', importes ' + d(suma) + ' contra Subtotal ' + d(r.subtotal) + '. Falta o esta mal algun renglon.'};
+  return {ok: true, msg: 'Verificado contra la OC: ' + base + ', Subtotal ' + d(r.subtotal) + '.'};
+}
+
 // ---------- Carga de PDFs ----------
 async function procesar(lista) {
   const files = Array.from(lista || []).filter(f => /pdf$/i.test(f.name) || f.type === 'application/pdf');
@@ -469,6 +488,7 @@ async function procesar(lista) {
         id: ++SEQ, name: f.name, items: ordenar(r.items.map(armarItem)),
         cfg: {...salidaPorZarpe(fechas[1]), prio: '', cliente: /MAGELLAN/i.test(r.texto) ? 'DOOR FAB' : '', nv: '', po: po.replace(/^MPO0?/, '')}, ref: refc
       };
+      oc.control = controlar(r);
       OCS.push(oc);
       crearOC(oc);
       $('glob').style.display = '';
@@ -622,6 +642,12 @@ function armarPegado(completo) {
 // El evento copy entrega el HTML sin que el navegador lo filtre (clipboard.write quita los estilos)
 function copiar(completo) {
   if (!OCS.length) return;
+  const mal = OCS.filter(o => !o.control.ok && !o.avisado);
+  if (mal.length) {
+    mal.forEach(o => o.avisado = true);
+    say('NO SE COPIO. ' + mal.map(o => o.name + ': ' + o.control.msg).join(' | ') + ' Revisalo y, si esta corregido, volve a tocar el boton.', true);
+    return;
+  }
   const d = armarPegado(completo === true);
   let puesto = false;
   const alCopiar = ev => {
